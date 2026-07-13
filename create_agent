@@ -1,0 +1,94 @@
+from dotenv import load_dotenv
+load_dotenv()
+
+import os
+import requests
+
+from langchain.agents import create_agent
+from langchain.tools import tool
+from langchain_mistralai import ChatMistralAI
+from langchain_community.tools.tavily_search import TavilySearchResults
+from rich import print
+
+# ======================
+# WEATHER TOOL
+# ======================
+
+@tool
+def get_weather(city: str) -> str:
+    """Get the current weather of a city"""
+
+    api_key = os.getenv("OPENWEATHER_API_KEY")
+
+    url = (
+        f"https://api.openweathermap.org/data/2.5/weather"
+        f"?q={city}&appid={api_key}&units=metric"
+    )
+
+    response = requests.get(url)
+    data = response.json()
+
+    if str(data.get("cod")) != "200":
+        return f"Error: {data.get('message')}"
+
+    temp = data["main"]["temp"]
+    desc = data["weather"][0]["description"]
+
+    return f"Weather in {city}: {desc}, {temp}°C"
+
+
+# ======================
+# SEARCH TOOL
+# ======================
+
+@tool
+def search_web(query: str) -> str:
+    """Search the web using Tavily"""
+
+    search_tool = TavilySearchResults(max_results=3)
+
+    results = search_tool.invoke(query)
+
+    output = ""
+
+    for result in results:
+        output += f"- {result['title']}\n"
+        output += f"🔗 {result['url']}\n"
+        output += f"📝 {result['content']}\n\n"
+
+    return output
+
+
+# ======================
+# LLM
+# ======================
+
+llm = ChatMistralAI(
+    model="mistral-small-2506"
+)
+
+agent = create_agent(
+    model=llm,
+    tools=[get_weather, search_web],
+    system_prompt="You are a helpful city assistant"
+)
+
+print("City Agent | type exit to quit")
+
+while True:
+    user_input = input("You: ")
+
+    if user_input.lower() == "exit":
+        break
+
+    result = agent.invoke({
+        "messages": [
+            {
+                "role": "user",
+                "content": user_input
+            }
+        ]
+    })
+
+    print(result)
+    #print("bot:" ,result['messages'][-1].content)
